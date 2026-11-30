@@ -21,7 +21,7 @@ Either way `boto3` uses the SSO session.
 
 The job uses the instance role. There is no `aws sso login` on those servers.
 
-1. Open EC2, Instances, and select the QA or PROD batch-job VM.
+1. Open EC2, Instances, and select the QA or PROD VM.
 2. Security tab, IAM role. Copy that role name.
 3. Open the role in IAM, Roles.
 4. Copy the role ARN (`arn:aws:iam::<account-id>:role/<role-name>`) and the 12-digit account id inside it.
@@ -160,3 +160,31 @@ Confirm the key. `KmsKeyId` in the output is the key ARN:
 ```powershell
 aws secretsmanager describe-secret --secret-id "<secret-name>" --region ap-southeast-1
 ```
+
+## BatchGetSecretValue permissions
+
+`BatchGetSecretValue` has no resource type in the [IAM action table](https://docs.aws.amazon.com/service-authorization/latest/reference/list_secretsmanager.html#list_secretsmanager-action-BatchGetSecretValue). The batch call is checked against `Resource: "*"`, so a statement that lists only `secret:/<app-name>/*` for this action does not match, and the call is denied.
+
+The same table lists `GetSecretValue` and `ListSecrets` for this operation. Keep `GetSecretValue` scoped to the secret path, so the batch call can return only those secrets.
+
+```json
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "BatchGetSecretValue",
+            "Effect": "Allow",
+            "Action": "secretsmanager:BatchGetSecretValue",
+            "Resource": "*"
+        },
+        {
+            "Sid": "GetSecretValueScoped",
+            "Effect": "Allow",
+            "Action": "secretsmanager:GetSecretValue",
+            "Resource": "arn:aws:secretsmanager:ap-southeast-1:<account-id>:secret:/<app-name>/*"
+        }
+    ]
+}
+```
+
+The `*` on the batch statement lets the call be made, but it does not return a value for a secret unless `GetSecretValue` also covers that secret's ARN. Put `BatchGetSecretValue` in its own statement with `Resource: "*"`, not in the statement that uses the secret path.
